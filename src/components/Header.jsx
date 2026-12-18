@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Search, X, Monitor, Maximize, Minimize, Home, Truck, Zap, ZapOff } from 'lucide-react';
+import { Search, X, Monitor, Maximize, Minimize, Home, Truck, Zap, ZapOff, ChevronDown, Tag } from 'lucide-react';
 import { ORDER_VIEWS, ORDER_VIEW_LABELS, STAGES, ZONAS, ZONA_LABELS } from '../constants';
 import AreaIcon from './AreaIcon';
 import { isModoLigero, toggleModoLigero, subscribeModoLigero } from '../utils/modoLigero';
@@ -8,6 +8,10 @@ const Header = ({
     currentView,
     priorityCount = 0,
     onTabChange,
+    marca,
+    marcasOptions,
+    onMarcaChange,
+    searchTerm,
     onSearch,
     stats,
     zonaSplitEnabled = false,
@@ -16,15 +20,11 @@ const Header = ({
     zonaCounts = {},
 }) => {
     const [isSearchOpen, setIsSearchOpen] = useState(false);
-    const [searchTerm, setSearchTerm] = useState("");
     const [isFullscreen, setIsFullscreen] = useState(false);
     const [modoLigero, setModoLigeroState] = useState(isModoLigero);
     const inputRef = useRef(null);
 
     useEffect(() => subscribeModoLigero(setModoLigeroState), []);
-
-    // El padre limpia la búsqueda al cambiar de vista; reflejarlo en el input.
-    useEffect(() => setSearchTerm(''), [currentView]);
 
     useEffect(() => {
         const handleFsChange = () => setIsFullscreen(!!document.fullscreenElement);
@@ -49,14 +49,7 @@ const Header = ({
         }
     };
 
-    const handleSearchChange = (e) => {
-        const val = e.target.value;
-        setSearchTerm(val);
-        onSearch(val);
-    };
-
     const handleCloseSearch = () => {
-        setSearchTerm("");
         onSearch("");
         setIsSearchOpen(false);
     };
@@ -77,13 +70,14 @@ const Header = ({
     ];
 
     const showZonaTabs = zonaSplitEnabled && currentView === STAGES.PREPARACION;
+    const marcaActiva = marcasOptions.find(option => option.value === marca);
 
     return (
         <div className="pt-3 px-4 z-30 relative">
             <div className="bg-white/40 backdrop-blur-xl border border-white/40 rounded-3xl shadow-lg overflow-hidden">
 
                 {/* ── Fila principal ── */}
-                <div className="grid grid-cols-[1fr_auto] sm:grid-cols-[1fr_auto_1fr] items-center gap-2 sm:gap-4 px-3 sm:px-6 py-3">
+                <div className="grid grid-cols-[1fr_auto] sm:grid-cols-[1fr_auto_1fr] md:grid-cols-[auto_1fr_auto] lg:grid-cols-[1fr_auto_1fr] items-center gap-2 lg:gap-4 px-3 sm:px-6 py-3">
 
                     {/* Left: Title */}
                     <div className="flex items-center gap-2.5 min-w-fit">
@@ -163,44 +157,68 @@ const Header = ({
                         </div>
                     </nav>
 
-                    {/* Right Actions */}
-                    <div className="flex items-center justify-end gap-2">
-                        {/* Search toggle button */}
-                        <button
-                            onClick={handleToggleSearch}
-                            className={`w-10 h-10 flex items-center justify-center border rounded-xl transition-all duration-200 shadow-sm ${isSearchOpen
-                                ? 'bg-blue-600 border-blue-700 text-white'
-                                : 'bg-white/40 hover:bg-white/80 border-white/30 text-slate-700'
+                    <div className="contents md:flex md:items-center md:justify-end md:gap-2">
+                        <label className="relative order-last col-span-full justify-self-center w-full sm:w-52 md:w-40 lg:w-44 md:order-none">
+                            <Tag size={15} aria-hidden="true" className="pointer-events-none absolute top-1/2 -translate-y-1/2 left-3 text-blue-700" />
+                            <select
+                                aria-label="Filtrar por marca"
+                                title={marcaActiva?.label || marca || 'Todas las marcas'}
+                                value={marca}
+                                onChange={event => onMarcaChange(event.target.value)}
+                                className={`h-10 w-full cursor-pointer appearance-none truncate rounded-xl border pl-9 pr-7 text-xs font-bold shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${marca
+                                    ? 'bg-blue-100 border-blue-400 text-blue-800'
+                                    : 'bg-white/60 hover:bg-white/90 border-white/60 text-slate-700'
                                 }`}
-                            title={isSearchOpen ? "Cerrar búsqueda" : "Buscar pedido"}
-                        >
-                            {isSearchOpen ? <X size={18} /> : <Search size={18} />}
-                        </button>
+                            >
+                                <option value="">Todas las marcas</option>
+                                {marcasOptions.map(({ value, label }) => (
+                                    <option key={value} value={value}>{label}</option>
+                                ))}
+                                {/* La última orden de una marca histórica puede salir de la cola. */}
+                                {marca && !marcaActiva && <option value={marca}>{marca}</option>}
+                            </select>
+                            <ChevronDown size={15} aria-hidden="true" className="pointer-events-none absolute top-1/2 -translate-y-1/2 right-2 text-slate-600" />
+                        </label>
 
-                        {/* Modo ligero: apaga los efectos pesados (glass, blobs,
-                            animaciones) y baja la resolución de las imágenes.
-                            Encendido por defecto en las tablets del taller. */}
-                        <button
-                            onClick={toggleModoLigero}
-                            className={`w-10 h-10 flex items-center justify-center border rounded-xl transition-all duration-200 shadow-sm ${modoLigero
-                                ? 'bg-amber-500 border-amber-600 text-white'
-                                : 'bg-white/40 hover:bg-white/80 border-white/30 text-slate-700'
-                                }`}
-                            title={modoLigero
-                                ? 'Modo ligero ACTIVO — toca para volver a los efectos completos'
-                                : 'Efectos completos — toca para activar el modo ligero (más fluido en tablets)'}
-                        >
-                            {modoLigero ? <Zap size={18} /> : <ZapOff size={18} />}
-                        </button>
+                        {/* Right Actions */}
+                        <div className="flex items-center justify-end gap-2">
+                            {/* Search toggle button */}
+                            <button
+                                onClick={handleToggleSearch}
+                                className={`w-10 h-10 flex items-center justify-center border rounded-xl transition-all duration-200 shadow-sm ${isSearchOpen
+                                    ? 'bg-blue-600 border-blue-700 text-white'
+                                    : 'bg-white/40 hover:bg-white/80 border-white/30 text-slate-700'
+                                    }`}
+                                title={isSearchOpen ? "Cerrar búsqueda" : "Buscar pedido"}
+                            >
+                                {isSearchOpen ? <X size={18} /> : <Search size={18} />}
+                            </button>
 
-                        {/* Fullscreen Button */}
-                        <button
-                            onClick={toggleFullScreen}
-                            className="w-10 h-10 flex items-center justify-center bg-white/40 hover:bg-white/80 border border-white/30 rounded-xl text-slate-700 transition-all shadow-sm"
-                            title={isFullscreen ? "Salir de pantalla completa" : "Pantalla completa"}
-                        >
-                            {isFullscreen ? <Minimize size={18} /> : <Maximize size={18} />}
-                        </button>
+                            {/* Modo ligero: apaga los efectos pesados (glass, blobs,
+                                animaciones) y baja la resolución de las imágenes.
+                                Encendido por defecto en las tablets del taller. */}
+                            <button
+                                onClick={toggleModoLigero}
+                                className={`w-10 h-10 flex items-center justify-center border rounded-xl transition-all duration-200 shadow-sm ${modoLigero
+                                    ? 'bg-amber-500 border-amber-600 text-white'
+                                    : 'bg-white/40 hover:bg-white/80 border-white/30 text-slate-700'
+                                    }`}
+                                title={modoLigero
+                                    ? 'Modo ligero ACTIVO — toca para volver a los efectos completos'
+                                    : 'Efectos completos — toca para activar el modo ligero (más fluido en tablets)'}
+                            >
+                                {modoLigero ? <Zap size={18} /> : <ZapOff size={18} />}
+                            </button>
+
+                            {/* Fullscreen Button */}
+                            <button
+                                onClick={toggleFullScreen}
+                                className="w-10 h-10 flex items-center justify-center bg-white/40 hover:bg-white/80 border border-white/30 rounded-xl text-slate-700 transition-all shadow-sm"
+                                title={isFullscreen ? "Salir de pantalla completa" : "Pantalla completa"}
+                            >
+                                {isFullscreen ? <Minimize size={18} /> : <Maximize size={18} />}
+                            </button>
+                        </div>
                     </div>
                 </div>
 
@@ -290,7 +308,7 @@ const Header = ({
                                     }
                                     className="w-full pl-8 pr-4 py-2 bg-white/70 hover:bg-white/90 border border-white/60 focus:bg-white focus:border-blue-400/60 rounded-xl text-xs font-semibold text-slate-800 outline-none transition-all shadow-sm placeholder:text-slate-400 placeholder:font-normal"
                                     value={searchTerm}
-                                    onChange={handleSearchChange}
+                                    onChange={event => onSearch(event.target.value)}
                                 />
                             </div>
 

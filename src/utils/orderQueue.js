@@ -1,5 +1,6 @@
 import { ORDER_VIEWS, STAGES, ZONAS } from '../constants.js';
 import { segundosPagoCero } from './cobranza.js';
+import { coincideMarca } from './marcas.js';
 
 export const zonaDe = (order) => (
     order?.zonaEnvio
@@ -14,10 +15,23 @@ export const isOrderInView = (order, view) => (
     && (order.status !== STAGES.PREPARACION || order.cobranza?.estado === 'Habilitado')
 );
 
+// Los contadores siguen la marca elegida, independientemente de la búsqueda.
+export const getQueueCounts = (orders, marca = '') => {
+    const zonaCounts = { [ZONAS.LIMA]: 0, [ZONAS.PROVINCIA]: 0 };
+    let priorityCount = 0;
+    for (const order of orders) {
+        if (!coincideMarca(order, marca)) continue;
+        if (isOrderInView(order, ORDER_VIEWS.PRIORIDAD)) priorityCount++;
+        else if (isOrderInView(order, STAGES.PREPARACION)) zonaCounts[zonaDe(order)]++;
+    }
+    return { priorityCount, zonaCounts };
+};
+
 export const getOrdersForView = (allOrders, currentView, {
     zonaSplitEnabled = false,
     prepZona = ZONAS.LIMA,
     hasSearch = false,
+    marca = '',
 } = {}) => {
     let stageOrders = allOrders.filter(order => isOrderInView(order, currentView));
 
@@ -121,5 +135,6 @@ export const getOrdersForView = (allOrders, currentView, {
         };
     });
 
-    return stageOrders;
+    // Filtrar después de numerar conserva la posición real en la cola del taller.
+    return marca ? stageOrders.filter(order => coincideMarca(order, marca)) : stageOrders;
 };

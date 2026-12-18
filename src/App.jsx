@@ -9,13 +9,12 @@ import StockPauseAlert from './components/StockPauseAlert';
 const ImageActionModal = lazy(() => import('./components/ImageActionModal'));
 const HistorialEnviosModal = lazy(() => import('./components/HistorialEnviosModal'));
 const RegalosModal = lazy(() => import('./components/RegalosModal'));
-import { startStage, subscribeToOrders, updateOrderStage, assignOperator, subscribeToOperators, undoOrderStage, updateOrderTag } from './services/orders';
+import { startStage, subscribeToOrders, updateOrderStage, assignOperator, subscribeToConfiguration, undoOrderStage, updateOrderTag } from './services/orders';
 import { ORDER_VIEWS, STAGES, ZONAS, isZonaSplitEnabled, isEnviarErpEnabled } from './constants';
 import * as deviceStats from './utils/deviceStats';
 import { triggerConfetti } from './utils/confetti';
-import { getOrdersForView, isOrderInView, zonaDe } from './utils/orderQueue';
-// Assuming Search is imported from a library like lucide-react or similar
-// import { Search } from 'lucide-react'; // Add this if Search is a component
+import { getOrdersForView, getQueueCounts } from './utils/orderQueue';
+import { opcionesMarca } from './utils/marcas';
 
 // Kill-switch del split Lima/Provincia. Se lee una sola vez al cargar la app:
 // apagarlo requiere recargar (localStorage.setItem('VISOR_ZONA_SPLIT','off')).
@@ -45,7 +44,8 @@ function App() {
     const [allOrders, setAllOrders] = useState([]); // Store all fetched orders for the stage
     const [currentIndex, setCurrentIndex] = useState(0);
     const [searchTerm, setSearchTerm] = useState("");
-    const [operators, setOperators] = useState(["Sin Asignar"]);
+    const [{ operators, marcas }, setConfiguration] = useState({ operators: ["Sin Asignar"], marcas: [] });
+    const [marca, setMarca] = useState('');
     const [lastAction, setLastAction] = useState(null); // { orderId, prevStage, completedStage, prevSnapshot }
     const [stats, setStats] = useState(deviceStats.getStats());
     const [imagenSeleccionada, setImagenSeleccionada] = useState(null);
@@ -87,28 +87,24 @@ function App() {
             // Mock Data Fallback removed for brevity, assuming online data
         });
 
-        // Suscripción a OPERARIOS (Configuración dinámica)
-        const unsubscribeOperators = subscribeToOperators((list) => {
-            setOperators(list);
-        });
+        const unsubscribeConfiguration = subscribeToConfiguration(setConfiguration);
 
         return () => {
             unsubscribeOrders();
-            unsubscribeOperators();
+            unsubscribeConfiguration();
         };
     }, []); // SIN DEPENDENCIAS: Se ejecuta una sola vez al cargar la app
 
     // Vistas locales sobre la misma suscripción: no se agregan lecturas.
-    // El aviso cuenta toda la cola de Prioridad, independientemente de la búsqueda.
-    const priorityCount = useMemo(() => allOrders.filter(order => (
-        isOrderInView(order, ORDER_VIEWS.PRIORIDAD)
-    )).length, [allOrders]);
+    const marcasOptions = useMemo(() => opcionesMarca(marcas, allOrders), [marcas, allOrders]);
+    const { priorityCount, zonaCounts } = useMemo(() => getQueueCounts(allOrders, marca), [allOrders, marca]);
     const hasSearch = Boolean(searchTerm);
     const sortedStageOrders = useMemo(() => getOrdersForView(allOrders, currentView, {
         zonaSplitEnabled: ZONA_SPLIT_ON,
         prepZona,
         hasSearch,
-    }), [currentView, allOrders, hasSearch, prepZona]);
+        marca,
+    }), [currentView, allOrders, hasSearch, prepZona, marca]);
 
     const filteredOrders = useMemo(() => {
         const stageOrders = sortedStageOrders;
@@ -180,17 +176,11 @@ function App() {
         }
     };
 
-    // Conteo de pedidos por zona en Preparación (cero costo de red: se calcula
-    // sobre la lista que ya está en memoria, con el mismo filtro de cobranza).
-    const zonaCounts = useMemo(() => {
-        const counts = { [ZONAS.LIMA]: 0, [ZONAS.PROVINCIA]: 0 };
-        if (!ZONA_SPLIT_ON) return counts;
-        allOrders.forEach(o => {
-            if (!isOrderInView(o, STAGES.PREPARACION)) return;
-            counts[zonaDe(o)]++;
-        });
-        return counts;
-    }, [allOrders]);
+    const handleMarcaChange = (value) => {
+        setMarca(value);
+        setCurrentIndex(0);
+        setAnimDirection('right');
+    };
 
     const handleTabChange = (view) => {
         setImagenSeleccionada(null);
@@ -237,8 +227,7 @@ function App() {
     // Navegación por teclado (solo desktop)
     useEffect(() => {
         const handleKeyDown = (e) => {
-            // Ignorar si el usuario está escribiendo en un input/textarea
-            if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+            if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
             // Ni navegar por detrás de un modal abierto
             if (hayModalAbierto) return;
             if (e.key === 'ArrowRight') handleNext();
@@ -453,6 +442,10 @@ function App() {
                         currentView={currentView}
                         priorityCount={priorityCount}
                         onTabChange={handleTabChange}
+                        marca={marca}
+                        marcasOptions={marcasOptions}
+                        onMarcaChange={handleMarcaChange}
+                        searchTerm={searchTerm}
                         onSearch={handleSearch}
                         stats={stats}
                         zonaSplitEnabled={ZONA_SPLIT_ON}
@@ -538,10 +531,23 @@ function App() {
                             <OrderDetails order={currentOrder} fullWidth={sinImagen} showStage={currentView === ORDER_VIEWS.PRIORIDAD} />
                         </>
                     ) : (
-                        <div className="w-full h-full flex flex-col items-center justify-center text-gray-400 gap-4">
-                            <span className="text-xl font-bold opacity-50">
-                                {searchTerm ? "No se encontraron pedidos con ese criterio" : currentView === ORDER_VIEWS.PRIORIDAD ? "No hay pedidos marcados como prioridad" : "No hay pedidos en esta etapa"}
+                        <div className="w-full h-full flex flex-col items-center justify-center text-center text-slate-600 gap-4">
+                            <span className="text-xl font-bold" role="status">
+                                {searchTerm || marca
+                                    ? "No se encontraron pedidos con ese criterio"
+                                    : currentView === ORDER_VIEWS.PRIORIDAD
+                                        ? "No hay pedidos marcados como prioridad"
+                                        : "No hay pedidos en esta etapa"}
                             </span>
+                            {marca && (
+                                <button
+                                    type="button"
+                                    onClick={() => handleMarcaChange('')}
+                                    className="rounded-xl bg-white/80 px-4 py-2 text-sm font-bold text-blue-700 shadow-sm hover:bg-white"
+                                >
+                                    Quitar filtro de marca
+                                </button>
+                            )}
                         </div>
                     )}
                 </div>

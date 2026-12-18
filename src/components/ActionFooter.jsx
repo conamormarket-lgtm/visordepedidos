@@ -200,7 +200,7 @@ const ActionFooter = ({
                         <div className="flex flex-col min-w-[100px]">
                             <span className="text-[10px] font-bold text-slate-900 uppercase tracking-widest mb-0.5 opacity-80 whitespace-nowrap">Pedido</span>
                             <span className="text-2xl font-black text-slate-900 leading-none">
-                                {currentOrderIndex + 1}
+                                {totalOrders ? currentOrderIndex + 1 : 0}
                                 <span className="text-slate-900 mx-0.5 font-normal opacity-40">/</span>
                                 {totalOrders}
                             </span>

@@ -15,6 +15,7 @@ import { securityMonitor } from "../utils/securityMonitor";
 import { descontarInventarioPorPedido } from "./inventory";
 import { prepararDescuentoRegalos } from "./regalos";
 import { calcularTipoEnvio } from "../utils/zonaEnvio";
+import { marcaDe } from "../utils/marcas";
 import { ZONAS } from "../constants";
 import { calcularTiempoEtapa, calcularTiempoImpresion } from "../utils/tiempoEstampado";
 
@@ -31,25 +32,16 @@ const _pedidosIdMap = new Map();
 const _pedidosSiblingIds = new Map(); // numericKey | docId → string[]
 const _pedidosNumericKey = new Map(); // docId → clave canónica sin ceros ('6436')
 
-/**
- * Suscribe a la lista de operarios configurada en Firebase
- * Documento: configuracion/general
- * Campo: operarios (array)
- */
-export const subscribeToOperators = (callback) => {
+// Operarios y marcas del ERP comparten una sola suscripción.
+export const subscribeToConfiguration = (callback) => {
     const configRef = doc(db, "configuracion", "general");
     return onSnapshot(configRef, (snapshot) => {
-        if (snapshot.exists()) {
-            const data = snapshot.data();
-            let list = Array.isArray(data.operarios) ? data.operarios : [];
-            // Siempre aseguramos que 'Sin Asignar' esté presente
-            if (!list.includes("Sin Asignar")) {
-                list = ["Sin Asignar", ...list];
-            }
-            callback(list);
-        } else {
-            callback(["Sin Asignar"]);
-        }
+        const data = snapshot.data() ?? {};
+        const list = Array.isArray(data.operarios) ? data.operarios : [];
+        callback({
+            operators: list.includes("Sin Asignar") ? list : ["Sin Asignar", ...list],
+            marcas: Array.isArray(data.marcas) ? data.marcas : [],
+        });
     });
 };
 
@@ -261,6 +253,7 @@ const normalizeOrder = (doc) => {
     const orderData = {
         id: doc.id,
         orderId: visualId,
+        marca: marcaDe(data),
         date: normalizeDate(data.fechaEnvio),
         destination: fullDestination,
         deliveryType,

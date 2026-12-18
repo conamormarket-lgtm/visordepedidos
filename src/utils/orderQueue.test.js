@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ORDER_VIEWS, STAGES, ZONAS } from '../constants.js';
-import { getOrdersForView, isOrderInView } from './orderQueue.js';
+import { getOrdersForView, getQueueCounts, isOrderInView } from './orderQueue.js';
+import { marcaDe, opcionesMarca } from './marcas.js';
 
 const order = (id, overrides = {}) => ({
     id,
@@ -13,6 +14,55 @@ const order = (id, overrides = {}) => ({
 });
 const ids = orders => orders.map(o => o.id);
 const priorityOrders = (orders, options) => getOrdersForView(orders, ORDER_VIEWS.PRIORIDAD, options);
+
+test('las marcas del ERP incluyen catálogo, histórico y Sin marca, sin duplicar variantes', () => {
+    const pedidos = [
+        { marca: 'Wala\u0301' }, { marca: 'WALÁ' }, { marca: 'Histórica' }, { marca: '  ' },
+    ];
+    const opciones = opcionesMarca(['Wala', ' Nueva ', 'NUEVA', '', null], pedidos);
+    assert.deepEqual(opciones.map(o => o.label), ['Histórica', 'Nueva', 'Walá', 'Sin marca']);
+    assert.equal(marcaDe({ marca: ' Apapacho ', web: true }), 'Apapacho');
+    for (const campo of ['webAprobado', 'origenPedidoWebId', 'web']) {
+        assert.equal(marcaDe({ marca: ' ', [campo]: true }), 'Walá');
+    }
+    assert.equal(marcaDe({ whatsappOrigen: 'Walá' }), '');
+});
+
+test('filtrar en cada etapa y en Prioridad conserva los turnos y permite volver a todas', () => {
+    for (const view of Object.values(ORDER_VIEWS)) {
+        const prioridadCRM = view === ORDER_VIEWS.PRIORIDAD;
+        const base = { status: prioridadCRM ? STAGES.ESTAMPADO : view, prioridadCRM };
+        const orders = [
+            order('otra', { ...base, marca: 'Otra' }),
+            order('web', { ...base, webAprobado: true }),
+            order('manual', { ...base, marca: ' WALÁ ' }),
+            order('sin', base),
+        ];
+        const porMarca = marca => getOrdersForView(orders, view, { marca });
+        const filtrados = porMarca('wala');
+        assert.deepEqual(ids(filtrados), ['web', 'manual']);
+        assert.equal(filtrados[0].numeroColaDisplay, prioridadCRM ? 'P-2' : '2');
+        assert.deepEqual(ids(porMarca('SIN_MARCA')), ['sin']);
+        assert.deepEqual(porMarca('nueva'), []);
+        assert.deepEqual(ids(porMarca('')), ids(orders));
+    }
+});
+
+test('los contadores y la búsqueda entre zonas respetan marca, cobranza y Prioridad', () => {
+    const orders = [
+        order('lima', { marca: 'Walá' }),
+        order('otra', { marca: 'Otra' }),
+        order('pendiente', { marca: 'Walá', cobranza: { estado: 'Pendiente' } }),
+        order('provincia', { marca: 'Wala', zonaEnvio: ZONAS.PROVINCIA }),
+        order('prioritario', { marca: 'Walá', prioridadCRM: true }),
+        order('otro prioritario', { marca: 'Otra', prioridadCRM: true }),
+    ];
+    const options = { marca: 'wala', zonaSplitEnabled: true };
+    assert.deepEqual(getQueueCounts(orders, options.marca), { priorityCount: 1, zonaCounts: { lima: 1, provincia: 1 } });
+    assert.deepEqual(getQueueCounts(orders), { priorityCount: 2, zonaCounts: { lima: 2, provincia: 1 } });
+    assert.deepEqual(ids(getOrdersForView(orders, STAGES.PREPARACION, options)), ['lima']);
+    assert.deepEqual(ids(getOrdersForView(orders, STAGES.PREPARACION, { ...options, hasSearch: true })), ['lima', 'provincia']);
+});
 
 test('Prioridad reúne el marcado compartido de los buscadores en las tres áreas y ambas zonas', () => {
     const orders = [
