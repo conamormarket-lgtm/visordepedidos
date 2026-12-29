@@ -2,6 +2,7 @@ import React from 'react';
 import { Phone, Package, AlertTriangle, Truck, Home, Ruler, PlusCircle, Building2, Wallet } from 'lucide-react';
 import { formatearPagoCero } from '../utils/cobranza';
 import { STAGE_LABELS, ZONAS } from '../constants';
+import OrderIncident from './OrderIncident';
 import AreaIcon from './AreaIcon';
 import PossibleMarketingCheck from './PossibleMarketingCheck';
 
@@ -31,6 +32,7 @@ const OrderDetails = ({ order, fullWidth = false, showStage = false }) => {
         // Main Container: fullWidth = sin imagen (POR MAYOR) → ocupa todo el ancho
         <div className={`${fullWidth ? 'w-full' : 'w-full xl:w-[65%]'} min-w-0 min-h-0 p-5 overflow-y-auto flex flex-col h-auto xl:h-full relative backdrop-blur-xl bg-white/30 border-t xl:border-t-0 xl:border-l border-white/30 shadow-none flex-1`}>
 
+            <OrderIncident order={order} />
             {order.observations && (
                 <div className="bg-white/90 border border-slate-200 rounded-xl p-3 shadow-sm mb-4">
                     <div className="flex items-center gap-1.5 mb-1 text-rose-500">
