@@ -2,7 +2,7 @@
 import { getFunctions, httpsCallable } from "firebase/functions";
 import { initializeApp } from "firebase/app";
 import { getFirestore } from "./observed.js";
-import { getAuth, signInWithCustomToken, signOut, browserSessionPersistence, setPersistence } from "firebase/auth";
+import { initializeAuth, signInWithCustomToken, signOut, browserLocalPersistence, indexedDBLocalPersistence, browserSessionPersistence, setPersistence } from "firebase/auth";
 import { configureReadTelemetry } from '../observability/firestore-read-client.mjs';
 
 const firebaseConfig = {
@@ -17,8 +17,12 @@ const firebaseConfig = {
 
 // Initialize Firebase
 const app = initializeApp(firebaseConfig);
+// Prefer durable storage. Keep tab storage last so already open desks can
+// recover a session created by the previous version of the visor.
+const auth = initializeAuth(app, {
+    persistence: [browserLocalPersistence, indexedDBLocalPersistence, browserSessionPersistence],
+});
 const db = getFirestore(app);
-const auth = getAuth(app);
 configureReadTelemetry({
     project: firebaseConfig.projectId,
     endpoint: `https://us-central1-${firebaseConfig.projectId}.cloudfunctions.net/collectClientFirestoreReads`,
@@ -26,8 +30,39 @@ configureReadTelemetry({
     token: async () => auth.currentUser ? auth.currentUser.getIdToken() : null,
 });
 
-const workspace = httpsCallable(getFunctions(app, 'us-central1'), 'erpWorkspace');
+const workspace = httpsCallable(getFunctions(app, 'us-central1'), 'erpWorkspace', { timeout: 20000 });
 const denied = () => Object.assign(new Error('Se necesita una cuenta activa de la empresa principal.'), { code:'auth/erp-required' });
+let persistenceReady = false;
+async function rememberVerifiedSession() {
+    if (persistenceReady || typeof window === 'undefined') return;
+    persistenceReady = true;
+    try {
+        // Check before switching: setPersistence moves the existing session.
+        // Keep Firebase's selected fallback if browser storage is restricted.
+        const key = 'visor:storage-check';
+        window.localStorage.setItem(key, '1');
+        window.localStorage.removeItem(key);
+        await setPersistence(auth, browserLocalPersistence);
+    } catch {
+        console.warn('El navegador limita la persistencia de la sesión del visor.');
+    }
+}
+
+async function verifyWorkspace(user) {
+    // The callable SDK omits the auth header if refreshing the ID token fails.
+    // Surface a network error here instead of making an anonymous request.
+    await user.getIdToken();
+    if (user !== auth.currentUser) throw denied();
+    try {
+        return await workspace({ action:'check' });
+    } catch (error) {
+        if (error.code !== 'functions/unauthenticated' || user !== auth.currentUser) throw error;
+        await user.getIdToken(true);
+        if (user !== auth.currentUser) throw denied();
+        return workspace({ action:'check' });
+    }
+}
+
 let authAttempt;
 const ensureFirebaseAuth = (credentials) => {
     if (authAttempt) return authAttempt;
@@ -36,20 +71,22 @@ const ensureFirebaseAuth = (credentials) => {
         if (credentials) {
             const { data } = await workspace({ action:'password', email:credentials.email, password:credentials.password });
             if (data?.access?.databaseId !== '(default)' || !data.operationalToken) throw denied();
-            if (typeof window !== 'undefined') await setPersistence(auth, browserSessionPersistence);
             await signInWithCustomToken(auth, data.operationalToken);
         }
         const user = auth.currentUser;
         if (!user?.uid?.startsWith('erp:')) throw denied();
-        const { data } = await workspace({ action:'check' });
+        const { data } = await verifyWorkspace(user);
         if (user !== auth.currentUser || data?.databaseId !== '(default)' || user.uid !== 'erp:' + data.userId) {
             throw denied();
         }
+        await rememberVerifiedSession();
+        if (user !== auth.currentUser) throw denied();
         return user;
     })().finally(() => { authAttempt = undefined; });
     return authAttempt;
 };
 
+const watchSession = (callback) => auth.onAuthStateChanged(callback);
 async function logout() { await signOut(auth); }
 
-export { app, db, ensureFirebaseAuth, logout };
+export { app, db, ensureFirebaseAuth, logout, watchSession };
