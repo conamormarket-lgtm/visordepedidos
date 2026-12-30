@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Search, X, Monitor, Maximize, Minimize, Home, Truck, Zap, ZapOff, ChevronDown, Tag } from 'lucide-react';
+import { LogOut, Search, X, Monitor, Maximize, Minimize, Home, Truck, Zap, ZapOff, ChevronDown, Tag } from 'lucide-react';
 import { ORDER_VIEWS, ORDER_VIEW_LABELS, STAGES, ZONAS, ZONA_LABELS } from '../constants';
+import { logout } from '../firebase/config.js';
 import AreaIcon from './AreaIcon';
 ;
 import { isModoLigero, toggleModoLigero, subscribeModoLigero } from '../utils/modoLigero';
@@ -183,6 +184,11 @@ const Header = ({
 
                         {/* Right Actions */}
                         <div className="flex items-center justify-end gap-2">
+                            <button type="button" title="Cerrar sesión" aria-label="Cerrar sesión"
+                                className="w-10 h-10 flex items-center justify-center rounded-xl text-slate-700 hover:bg-white/80"
+                                onClick={async () => { await logout(); window.location.reload(); }}>
+                                <LogOut size={17} />
+                            </button>
                             {/* Search toggle button */}
                             <button
                                 onClick={handleToggleSearch}

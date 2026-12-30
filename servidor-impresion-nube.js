@@ -1,4 +1,6 @@
 import net from 'net';
+import { createInterface } from 'node:readline/promises';
+import { Writable } from 'node:stream';
 import { deleteApp } from "firebase/app";
 import { collection, query, where, onSnapshot, doc, updateDoc, serverTimestamp } from "firebase/firestore";
 import { app, db, ensureFirebaseAuth } from './src/firebase/config.js';
@@ -78,7 +80,23 @@ const handleSnapshot = (snapshot) => {
 };
 
 async function startPrintQueue() {
-    await ensureFirebaseAuth();
+    if (process.stdin?.isTTY) {
+        // El lanzador de Windows utiliza una consola interactiva. No guardar
+        // la clave ni pasarla por argumentos, variables de entorno o registros.
+        const out = new Writable({write(_chunk, _encoding, done) { done(); }});
+        const prompt = createInterface({input:process.stdin, output:out, terminal:true, historySize:0});
+        try {
+            console.log('Cuenta del ERP de la empresa principal. El texto queda oculto al escribir.');
+            process.stdout.write('Correo: ');
+            const email = (await prompt.question('')).trim();
+            process.stdout.write('\nContraseña: ');
+            const password = await prompt.question('');
+            process.stdout.write('\n');
+            await ensureFirebaseAuth({email, password});
+        } finally { prompt.close(); }
+    } else {
+        await ensureFirebaseAuth();
+    }
     const q = query(collection(db, 'print_queue'), where('status', '==', 'pending'));
     let connected = false;
     onSnapshot(q, { includeMetadataChanges: true }, (snapshot) => {

@@ -1,7 +1,8 @@
 // Import the functions you need from the SDKs you need
+import { getFunctions, httpsCallable } from "firebase/functions";
 import { initializeApp } from "firebase/app";
 import { getFirestore } from "./observed.js";
-import { getAuth, signInAnonymously } from "firebase/auth";
+import { getAuth, signInWithCustomToken, signOut, browserSessionPersistence, setPersistence } from "firebase/auth";
 import { configureReadTelemetry } from '../observability/firestore-read-client.mjs';
 
 const firebaseConfig = {
@@ -21,26 +22,34 @@ const auth = getAuth(app);
 configureReadTelemetry({
     project: firebaseConfig.projectId,
     endpoint: `https://us-central1-${firebaseConfig.projectId}.cloudfunctions.net/collectClientFirestoreReads`,
-    enabled: import.meta.env.PROD && import.meta.env.VITE_FIRESTORE_READ_TELEMETRY !== 'false',
+    enabled: import.meta.env?.PROD && import.meta.env?.VITE_FIRESTORE_READ_TELEMETRY !== 'false',
     token: async () => auth.currentUser ? auth.currentUser.getIdToken() : null,
 });
-let authAttempt = null;
 
-// Las reglas compartidas con el ERP requieren request.auth. Esperar también
-// la restauración de la sesión evita crear otro usuario en cada recarga.
-export const ensureFirebaseAuth = () => {
-    if (!authAttempt) {
-        authAttempt = (async () => {
-            await auth.authStateReady();
-            if (auth.currentUser) return auth.currentUser;
-            const credential = await signInAnonymously(auth);
-            return credential.user;
-        })().finally(() => {
-            // Un fallo de red no debe impedir un nuevo intento.
-            authAttempt = null;
-        });
-    }
+const workspace = httpsCallable(getFunctions(app, 'us-central1'), 'erpWorkspace');
+const denied = () => Object.assign(new Error('Se necesita una cuenta activa de la empresa principal.'), { code:'auth/erp-required' });
+let authAttempt;
+const ensureFirebaseAuth = (credentials) => {
+    if (authAttempt) return authAttempt;
+    authAttempt = (async () => {
+        await auth.authStateReady();
+        if (credentials) {
+            const { data } = await workspace({ action:'password', email:credentials.email, password:credentials.password });
+            if (data?.access?.databaseId !== '(default)' || !data.operationalToken) throw denied();
+            if (typeof window !== 'undefined') await setPersistence(auth, browserSessionPersistence);
+            await signInWithCustomToken(auth, data.operationalToken);
+        }
+        const user = auth.currentUser;
+        if (!user?.uid?.startsWith('erp:')) throw denied();
+        const { data } = await workspace({ action:'check' });
+        if (user !== auth.currentUser || data?.databaseId !== '(default)' || user.uid !== 'erp:' + data.userId) {
+            throw denied();
+        }
+        return user;
+    })().finally(() => { authAttempt = undefined; });
     return authAttempt;
 };
 
-export { app, db };
+async function logout() { await signOut(auth); }
+
+export { app, db, ensureFirebaseAuth, logout };
