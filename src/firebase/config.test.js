@@ -5,11 +5,13 @@ import vm from 'node:vm';
 
 const source = readFileSync(new URL('./config.js', import.meta.url), 'utf8')
     .replace(/^import .*;\r?\n/gm, '')
+    .replaceAll('import.meta.env', 'testEnv')
     .replace('export const ensureFirebaseAuth =', 'globalThis.ensureFirebaseAuth =')
     .replace('export { app, db };', '');
 
 function setup(auth, signInAnonymously) {
     const context = vm.createContext({
+        testEnv: { PROD: false }, configureReadTelemetry() {},
         initializeApp: () => ({}), getFirestore: () => ({}),
         getAuth: () => auth, signInAnonymously,
     });

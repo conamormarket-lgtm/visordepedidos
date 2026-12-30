@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { Search, X, Monitor, Maximize, Minimize, Home, Truck, Zap, ZapOff, ChevronDown, Tag } from 'lucide-react';
 import { ORDER_VIEWS, ORDER_VIEW_LABELS, STAGES, ZONAS, ZONA_LABELS } from '../constants';
 import AreaIcon from './AreaIcon';
+;
 import { isModoLigero, toggleModoLigero, subscribeModoLigero } from '../utils/modoLigero';
 
 const Header = ({
@@ -223,6 +224,12 @@ const Header = ({
                 </div>
 
                 {/* ── Sub-pestañas Lima / Provincia (solo en Preparación) ── */}
+                {import.meta.env.VITE_PERSONAL_TASKS_ERP_URL !== '0' && (
+                    <a href="https://www.aimunayerp.com/?misTareas=1" rel="noreferrer" target="_blank"
+                       className="flex min-h-11 w-full items-center justify-center border-t border-blue-100 bg-white text-sm font-bold text-blue-800">
+                        Mis tareas en el ERP ↗
+                    </a>
+                )}
                 {showZonaTabs && (
                     <div className="px-6 pb-3">
                         <div className="w-full h-px bg-white/40 mb-3" />

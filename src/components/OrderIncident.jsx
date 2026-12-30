@@ -4,28 +4,7 @@ import { CircleAlert, ClipboardCheck } from 'lucide-react'
 // An anonymous Visor session must never be able to take or close a task.
 // The link carries the order ID only. The ERP checks the staff session.
 export default function OrderIncident({ order, onOpen }) {
-  const [pilot, enable] = React.useState('')
-  const id = order?.incidentOrderId || order?.id
-  React.useEffect(() => {
-    if (!id || onOpen || import.meta.env.VITE_INCIDENTS_ERP_URL) return
-    let live = true
-    void (async () => {
-      const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('incidencias:v1:' + id))
-      const digest = Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, '0')).join('')
-      if (digest !== '6f6806f3f37092f6710a6be606adcc8c013b354b17a66c3563846b9ca002632c') return
-      const res = await fetch(
-        'https://us-central1-sistema-gestion-3b225.cloudfunctions.net/incidentPilot?scope=' +
-          encodeURIComponent(id),
-        { referrerPolicy: 'no-referrer' },
-      )
-      if (res.ok && (await res.json()).enabled && live) enable(id)
-    })().catch(() => {})
-    return () => {
-      live = false
-    }
-  }, [id, onOpen])
-  const scoped = !!id && pilot === id
-  const base = import.meta.env.VITE_INCIDENTS_ERP_URL || (scoped ? 'https://www.aimunayerp.com/' : '')
+  const base = import.meta.env.VITE_INCIDENTS_ERP_URL || 'https://www.aimunayerp.com/'
   const marker = order?.opsControl
   if (!order || (!onOpen && !base && !marker)) return null
   const ready = marker?.phase === 'listo'
@@ -33,9 +12,7 @@ export default function OrderIncident({ order, onOpen }) {
     ? 'Verificar y retomar'
     : marker
       ? 'Ver pendientes'
-      : scoped
-        ? 'Ver en ERP'
-        : 'Reportar incidencia'
+      : 'Ver incidencias en el ERP'
   const style = {
     display: 'flex',
     alignItems: 'center',
@@ -57,9 +34,7 @@ export default function OrderIncident({ order, onOpen }) {
           ? 'Validaciones completas'
           : marker
             ? 'En pausa por incidencia'
-            : scoped
-              ? 'Revisión interna · Sin pausa'
-              : 'Novedades del pedido'}
+            : 'Novedades del pedido'}
         {marker && (
           <div style={{ fontSize: 13, fontWeight: 400 }}>
             {marker.stage} · {ready ? 'Falta confirmar el inicio' : 'Inicio y salida detenidos'}
